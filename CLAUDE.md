@@ -47,10 +47,12 @@ a wall:
   terminate-style verbs tried so far (`kill`, `killapp`, `appkill`, `was_kill`)
   returned empty or closed the connection — a working terminate path, if one
   exists, hasn't been found yet.
-- Running as uid 901, `kill`/re-nice on `owner`/system processes returned
-  "Operation not permitted", and most `vconf` writes were denied. Durable
-  changes (voice, ads, TV Plus, etc.) were instead made in the TV's **Settings
-  menus**. Privilege-escalation and other on-device levers are unexplored.
+- Running as uid 901, `kill`/re-nice on `owner`/system processes returns
+  "Operation not permitted". Durable changes to voice/ads/TV Plus were instead
+  made in the TV's **Settings menus** (drive them via remote keys — see below).
+- `vconf` **writes do work** with `-f` (e.g.
+  `vconftool set -t int <key> <val> -f`), though many keys are read-denied and
+  the backing store isn't enumerable as uid 901.
 - `sdb pull` was refused for `/etc` and `/proc`.
 
 ### Running read-only shell despite the restrictions
@@ -66,6 +68,45 @@ python3 .local/tools/probe-shell.py bash <script.sh>   # saves to .local/logs/
 **Internal TV logging is fully accessible** through that path even though SDB's
 own `log_enable` is disabled: `dlogutil`, `dlogctrl`, `journalctl` all work.
 Example: `dlogutil -d -b main -b system` (cap it with a timeout — it floods).
+
+## Access gotchas (save time)
+
+- **Stale SDB connection — the #1 time-sink.** `sdb connect` can report "already
+  connected" while the device has actually dropped out of `sdb devices` (socket
+  died, e.g. after a TV reboot or idle). Symptom: `sdb push` hangs ~20s then
+  times out; `shell` says "target not found". It is *not* "the device is busy."
+  Fix: check `sdb devices` shows the serial; if the list is empty,
+  `sdb disconnect <serial>` then `sdb connect <serial>`.
+- **Liveness check without SDB:** `curl -s http://$TV_HOST:8001/api/v2/` returns
+  JSON instantly (`PowerState`, `developerIP`) — confirms the TV is up and Dev
+  Mode is still configured, independent of SDB.
+- **Probe transport is `sdb push`-based** with a ~18s reverse-TCP callback
+  window. Keep on-device scripts fast: recursive `grep`/`find` over `/etc`,
+  `/usr/bin` or the whole FS blows the window and returns nothing — scope to one
+  dir and `head` early. `timeout` the binary is absent; bound long commands with
+  `cmd & p=$!; sleep N; kill $p`.
+- Dev Mode and the SDB pairing **survive a reboot**, but you must reconnect after
+  one.
+
+## Established capabilities (what access we have)
+
+Uid 901 `sdk`, no direct root, but confirmed working:
+
+- **Full internal logging:** `dlogutil`, `dlogctrl`, `journalctl` (dlogutil has
+  `cap_syslog`). `dlogutil -d -b main -b system` dumps buffers (floods — cap it).
+- **`vconf` writes** with `-f` (settings DB); many keys read-denied.
+- **Remote key control** via `.local/venv` lib `samsungframetv` (SamsungTVWS) on
+  **port 8002** + token, after enabling **IP remote** on the TV. Drives the
+  on-screen menus — the way to change settings the CLI can't reach
+  (`tv.send_key("KEY_HOME")`, `KEY_UP/DOWN/LEFT/RIGHT/ENTER/RETURN/EXIT`).
+- **Root-escalation candidate (NOT yet verified):**
+  `/usr/lib/systemd/system/AT-HUB.service` has `ExecStart=/opt/etc/parseinfo.sh`
+  with no `User=` → runs as **root** at boot, and that script is world-writable
+  (`0777`). Appending to it should execute as root on next boot. Also notable:
+  `dotnet-launcher` / `devzone-launcher` carry
+  `cap_setuid,cap_setgid,cap_sys_admin+eip` (permitted). Any such write is a
+  sensitive device change per `AGENTS.md`: save an exact byte backup first, watch
+  for anti-tamper / UEP-signature reversion, and get explicit owner authority.
 
 ## References in this repo
 
