@@ -38,14 +38,20 @@ SERIAL="$TV_HOST:26101"          # TV_HOST from .local/tv.env
 
 Known constraints on the 2020 LS03T reference set (Tizen 5.5, uid 901 `sdk`):
 
-- Plain `sdb shell <cmd>` often returns nothing; the `0 <cmd>` **debug
-  dispatcher** works but is essentially **list-only** (`applist`, `vd_applist`).
-  It will **not** terminate apps.
-- **No root.** You cannot `kill` or re-nice `owner`/system processes, and most
-  `vconf` writes are denied — so the CLI cannot durably change TV behaviour.
-  Persistent changes (voice, ads, TV Plus, etc.) are made in the TV's own
-  **Settings menus**, not from here.
-- `sdb pull` is refused for `/etc` and `/proc`.
+These are what the `sdk` user (uid 901) hit on the reference set — a record of
+what was tried, not a map of the ceiling. Treat each as a lead to push past, not
+a wall:
+
+- Plain `sdb shell <cmd>` often returns nothing. The `0 <cmd>` **debug
+  dispatcher** does respond: `applist` and `vd_applist` return app data. The
+  terminate-style verbs tried so far (`kill`, `killapp`, `appkill`, `was_kill`)
+  returned empty or closed the connection — a working terminate path, if one
+  exists, hasn't been found yet.
+- Running as uid 901, `kill`/re-nice on `owner`/system processes returned
+  "Operation not permitted", and most `vconf` writes were denied. Durable
+  changes (voice, ads, TV Plus, etc.) were instead made in the TV's **Settings
+  menus**. Privilege-escalation and other on-device levers are unexplored.
+- `sdb pull` was refused for `/etc` and `/proc`.
 
 ### Running read-only shell despite the restrictions
 
